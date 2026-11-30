@@ -101,17 +101,17 @@ class Interface {
     this.botaoRecarregar.disabled = false;
   }
 
-  criarPlano() {
+  async criarPlano() {
     const dados = new FormData(this.formPlano);
 
     const nome = dados.get("nome").trim()
     const descricao = dados.get("descricao").trim()
     const preco = Number(dados.get("preco"));
 
-    const plano = this.fachada.criaPlano(nome, descricao, preco);
+    const plano = await this.fachada.criaPlano(nome, descricao, preco);
     
     if (!plano) {
-      this.mostrarMensagem("Entre na sua conta para criar um plano.", "erro");
+      this.mostrarMensagem(this.fachada.erro, "erro");
       return;
     }
 
@@ -148,8 +148,13 @@ class Interface {
       "Você ainda não criou nenhum plano.",
       {
         postsDisponiveis: this.fachada.conta.posts,
-        aoAdicionarPost: (plano, post) => {
-          plano.adicionaPost(post);
+        aoAdicionarPost: async (plano, post) => {
+          
+          if (!(await this.fachada.vincularPostAoPlano(plano.id, post.id))) {
+            this.mostrarMensagem(this.fachada.erro, "erro");
+            return;
+          }
+
           this.atualizarPlanos(); // Atualiza a tela para refletir a mudança
           this.mostrarMensagem("Post adicionado ao plano com sucesso!", "sucesso");
         }
@@ -188,14 +193,12 @@ class Interface {
   }
 
   // Método auxiliar para finalizar a criação e limpeza do form
-  salvarPostComImagem(titulo, texto, imagem) {
-    const post = this.fachada.criaPost(titulo, texto, imagem);
+  async salvarPostComImagem(titulo, texto, imagem) {
+    const planoId = new FormData(this.formPost).get("plano");
+    const post = await this.fachada.criaPost(titulo, texto, imagem, planoId || null);
 
     if (!post) {
-      this.mostrarMensagem(
-        "Entre na sua conta para publicar.",
-        "erro"
-      );
+      this.mostrarMensagem(this.fachada.erro, "erro");
       return;
     }
 
@@ -215,10 +218,13 @@ class Interface {
     this.VisaoPosts.exibirPosts("lista-meus-posts", this.fachada.conta.posts, "Você ainda não publicou nenhum post.");
   }
 
-  assinarPlano(plano) {
+  async assinarPlano(plano) {
     if (!this.fachada.conta) return;
 
-    this.fachada.AssinarPlano(plano);
+    if (!(await this.fachada.AssinarPlano(plano.id))) {
+      this.mostrarMensagem(this.fachada.erro, "erro");
+      return;
+    }
 
     this.atualizarPlanos();
     this.atualizarAssinaturas();
@@ -234,10 +240,13 @@ class Interface {
       "Você ainda não assinou nenhum plano.");
   }
 
-  atualizarFeed() {
+  async atualizarFeed() {
   if (!this.fachada.conta) return;
 
-  this.fachada.RecarregarFeed(this.fachada.conta.feed);
+  if (!(await this.fachada.RecarregarFeed())) {
+    this.mostrarMensagem(this.fachada.erro, "erro");
+    return;
+  }
 
   this.VisaoPosts.exibirPosts(
     "lista-feed",
@@ -246,20 +255,17 @@ class Interface {
   );
 }
 
-  cadastrar() {
+  async cadastrar() {
     const dados = new FormData(this.formCadastro);
 
     const nome = dados.get("nome").trim();
     const email = dados.get("email").trim();
     const senha = dados.get("senha");
 
-    const cliente = this.fachada.Registrar(nome, email, senha);
+    const cliente = await this.fachada.Registrar(nome, email, senha);
 
     if (!cliente) {
-      this.mostrarMensagem(
-        "Este e-mail já está cadastrado.",
-        "erro"
-      );
+      this.mostrarMensagem(this.fachada.erro, "erro");
 
       return;
     }
@@ -276,19 +282,16 @@ class Interface {
     );
   }
 
-  entrar() {
+  async entrar() {
     const dados = new FormData(this.formLogin);
 
     const email = dados.get("email").trim();
     const senha = dados.get("senha");
 
-    const cliente = this.fachada.Login(email, senha);
+    const cliente = await this.fachada.Login(email, senha);
 
     if (!cliente) {
-      this.mostrarMensagem(
-        "E-mail ou senha incorretos.",
-        "erro"
-      );
+      this.mostrarMensagem(this.fachada.erro, "erro");
 
       return;
     }
@@ -339,10 +342,11 @@ class Interface {
     titulo.focus();
   }
 
-  sair() {
-    // A Fachada atual não possui método de logout.
-    // Limpa a conta ativa e preserva os dados em memória.
-    this.fachada.conta = null;
+  async sair() {
+    if (!(await this.fachada.Sair())) {
+      this.mostrarMensagem(this.fachada.erro, "erro");
+      return;
+    }
 
     this.telaAplicacao.hidden = true;
     this.telaAutenticacao.hidden = false;
