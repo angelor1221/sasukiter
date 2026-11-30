@@ -1,4 +1,3 @@
-import Cliente from "./Dominio/Cliente.js";
 import Post from "./Dominio/Post.js";
 import Plano from "./Dominio/Plano.js";
 
@@ -18,13 +17,9 @@ export function carregarMockData(fachada) {
     const email = `usuario${id}@teste.com`;
     const senha = "senha123";
 
-    // 1. Cria o cliente
-    const cliente = new Cliente(nome, email, senha);
+    
+    const cliente = fachada.Registrar(nome, email, senha);
     clientesCriados.push(cliente);
-
-    // Registra na Fachada (Array de clientes e Map de logins)
-    fachada.clientes.push(cliente);
-    fachada.logins.set(email, senha);
 
     // Define a conta atual para que os métodos da fachada criem os dados vinculados a este usuário
     fachada.conta = cliente;
@@ -53,7 +48,7 @@ export function carregarMockData(fachada) {
           `Conteúdo prático e direto ao ponto da dica número ${p} no plano essencial.`,
           urlImagemMock // Passando a imagem simulada aqui!
         );
-        plano1.adicionaPost(post);
+        fachada.vincularPostAoPlano(plano1.id, post.id)
       }
     }
 
@@ -67,24 +62,24 @@ export function carregarMockData(fachada) {
           `Material aprofundado e exclusivo da postagem ${p} para assinantes do plano master.`,
           urlImagemMock // Passando a imagem simulada aqui!
         );
-        plano2.adicionaPost(post);
+        fachada.vincularPostAoPlano(plano2.id, post.id)
       }
     }
   });
 
   // 4. Simulando algumas assinaturas cruzadas iniciais 
-  if (clientesCriados.length >= 3 && fachada.planos.length >= 4) {
+  if (clientesCriados.length >= 3 && fachada.planos.length >= 5) {
     fachada.conta = clientesCriados[0]; // Ana Silva logada
-    fachada.AssinarPlano(fachada.planos[2]); // Assina o plano do Carlos
-    fachada.AssinarPlano(fachada.planos[4]); // Assina o plano da Beatriz
+    fachada.AssinarPlano(fachada.planos[2].id); // Assina o plano do Carlos
+    fachada.AssinarPlano(fachada.planos[4].id); // Assina o plano da Beatriz
 
     fachada.conta = clientesCriados[1]; // Carlos Souza logado
-    fachada.AssinarPlano(fachada.planos[0]); // Assina o plano da Ana
+    fachada.AssinarPlano(fachada.planos[0].id); // Assina o plano da Ana
   }
 
   // Deixa a fachada sem ninguém logado inicialmente
   fachada.conta = null;
 
   console.log("🔥 Mock data robusto com imagens carregado com sucesso!");
-  console.log(`📊 Total: ${fachada.clientes.length} clientes, ${fachada.planos.length} planos e centenas de posts com imagens gerados.`);
+  console.log(`📊 Total: ${clientesCriados.length} clientes, ${fachada.planos.length} planos e centenas de posts com imagens gerados.`);
 }

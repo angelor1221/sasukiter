@@ -7,34 +7,38 @@ import Comentario from "../Dominio/Comentario.js";
 import Post from "../Dominio/Post.js";
 import Plano from "../Dominio/Plano.js";
 
-
+import MapeadorUsuario from "../BD/Mapeador_Usuario.js";
+import MapeadorPlano from "../BD/Mapeador_plano.js";
+import MapeadorPost from "../BD/Mapeador_Post.js";
 class Fachada {
     constructor() {
-        this.logins = new Map();
-        this.clientes = [];
+        this.mapeadorUsuario = new MapeadorUsuario();
+        this.mapeadorPlano = new MapeadorPlano();
+        this.mapeadorPost = new MapeadorPost();
         this.conta = null;
-        this.planos = [];
         this.adms = [];
     }
 
-    Login(email, senha) {
-        if (this.logins.has(email) && this.logins.get(email) === senha) {
-            this.conta = this.clientes.find(
-                cliente => cliente.email === email
-            );
+    get planos() {
+        return this.mapeadorPlano.listar();
+    }
 
-            return this.conta;
+    Login(email, senha) {
+        const cliente = this.mapeadorUsuario.buscar(email);
+
+        if(!cliente || cliente.senha !== senha) {
+            return null;
         }
 
-        return null;
+        this.conta = cliente;
+        return cliente;
     }
 
     criaPlano(nome, desc, preco) {
         if (!this.conta) return null;
 
         const plano = this.conta.criaPlano(nome, desc, preco);
-
-        this.planos.push(plano);
+        this.mapeadorPlano.inserir(plano);
 
         return plano;
     }
@@ -49,7 +53,23 @@ class Fachada {
             imagem // Passando a imagem para a classe Post
         );
 
-        return post;
+        return this.mapeadorPost.inserir(post);
+    }
+
+    vincularPostAoPlano(planoId, postId) {
+        const plano = this.mapeadorPlano.buscar(planoId);
+        const post = this.mapeadorPost.buscar(postId);
+
+        if(!this.conta || !plano || !post) {
+            return false;
+        }
+
+        if (plano.autor.id !== this.conta.id || post.autor.id !== this.conta.id) {
+        return false;
+        }
+
+        plano.adicionaPost(post);
+        return true;
     }
 
     impulsionar(impulsionamento) {
@@ -85,20 +105,14 @@ class Fachada {
     }
 
     Registrar(nome, email, senha) {
-        if (this.logins.has(email)) {
-            return null;
-        }
-
         const cliente = new Cliente(nome, email, senha);
-
-        this.clientes.push(cliente);
-        this.logins.set(email, senha);
-
-        return cliente;
+        return this.mapeadorUsuario.inserir(cliente);
     }
 
-    AssinarPlano(plano) {
-        if (!this.conta || !plano) return;
+    AssinarPlano(planoId) {
+        const plano = this.mapeadorPlano.buscar(planoId);
+
+        if (!this.conta || !plano) return false;
 
         if (!plano.assinantes.includes(this.conta)) {
             plano.assinantes.push(this.conta);
@@ -107,12 +121,16 @@ class Fachada {
         if (!this.conta.planosAssinados.includes(plano)) {
             this.conta.planosAssinados.push(plano);
         }
+
+        return true;
     }
 
     DeletarPost(post) {
         if (!this.conta || this.conta !== post.autor) return;
 
         this.conta.deletarPost(post);
+
+        this.mapeadorPost.remover(post.id);
 
         // Remove o post dos planos que o disponibilizavam
         if (this.planos) {
@@ -132,9 +150,7 @@ class Fachada {
         this.conta.deletarPlano(plano);
 
         // Remove o plano da lista geral da Fachada
-        this.planos = this.planos.filter(
-            p => p !== plano
-        );
+        this.mapeadorPlano.remover(plano.id);
     }
 
     RecarregarFeed(feed) {
@@ -149,22 +165,12 @@ class Fachada {
             return;
         }
 
-        // Remove o cliente da lista geral
-        this.clientes = this.clientes.filter(
-            c => c !== cliente
-        );
-
-        // Remove o login
-        if (this.logins) {
-            this.logins.delete(cliente.email);
-        }
+        this.mapeadorUsuario.remover(cliente.email);
 
         // Remove os planos criados pelo cliente
         if (cliente.planosCriados) {
             cliente.planosCriados.forEach(plano => {
-                this.planos = this.planos.filter(
-                    p => p !== plano
-                );
+                this.mapeadorPlano.remover(plano.id);
             });
         }
 

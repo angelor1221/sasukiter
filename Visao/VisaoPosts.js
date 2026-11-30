@@ -63,7 +63,7 @@ class VisaoPosts {
 
     planos.forEach((plano, indice) => {
       const opcao = document.createElement("option");
-      opcao.value = String(indice);
+      opcao.value = String(plano.id);
       opcao.textContent = plano.nome;
 
       seletor.append(opcao);
