@@ -157,7 +157,17 @@ class Interface {
 
           this.atualizarPlanos(); // Atualiza a tela para refletir a mudança
           this.mostrarMensagem("Post adicionado ao plano com sucesso!", "sucesso");
-        }
+        },
+        aoDesvincularPost: async (plano, post) => {
+          if (!(await this.fachada.desvincularPostDoPlano(plano.id, post.id))) {
+            this.mostrarMensagem(this.fachada.erro, "erro");
+            return;
+          }
+
+          this.atualizarPlanos();
+          this.mostrarMensagem("Post desvinculado do plano com sucesso!", "sucesso");
+        },
+        aoDeletarPlano: (plano) => this.deletarPlano(plano)
       }
     );
 
@@ -167,6 +177,23 @@ class Interface {
     );
 
     this.pesquisarPlanos();
+  }
+
+  async deletarPlano(plano) {
+    if (!window.confirm(
+      `Excluir o plano "${plano.nome}"? Os posts continuarão publicados, mas deixarão de estar vinculados a este plano.`
+    )) {
+      return;
+    }
+
+    if (!(await this.fachada.DeletarPlano(plano))) {
+      this.mostrarMensagem(this.fachada.erro, "erro");
+      return;
+    }
+
+    this.atualizarPlanos();
+    this.atualizarAssinaturas();
+    this.mostrarMensagem("Plano excluído com sucesso!", "sucesso");
   }
   
   criarPost() {
@@ -215,7 +242,88 @@ class Interface {
   atualizarPosts() {
     if (!this.fachada.conta) return;
 
-    this.VisaoPosts.exibirPosts("lista-meus-posts", this.fachada.conta.posts, "Você ainda não publicou nenhum post.");
+    this.VisaoPosts.exibirPosts(
+      "lista-meus-posts",
+      this.fachada.conta.posts,
+      "Você ainda não publicou nenhum post.",
+      {
+        usuario: this.fachada.conta,
+        aoAlternarCurtida: (post) => this.alternarCurtida(post),
+        aoComentar: (post, conteudo) => this.comentarPost(post, conteudo),
+        aoResponder: (post, comentario, conteudo) =>
+          this.comentarPost(post, conteudo, comentario),
+        aoDeletarComentario: (post, comentario) =>
+          this.deletarComentario(post, comentario),
+        aoDeletar: (post) => this.deletarPost(post)
+      }
+    );
+  }
+
+  async deletarPost(post) {
+    if (!window.confirm(`Deseja excluir a publicação "${post.titulo}"?`)) return;
+
+    if (!(await this.fachada.DeletarPost(post))) {
+      this.mostrarMensagem(this.fachada.erro, "erro");
+      return;
+    }
+
+    this.atualizarPosts();
+    this.atualizarPlanos();
+    this.exibirFeed();
+    this.mostrarMensagem("Publicação excluída com sucesso!", "sucesso");
+  }
+
+  async alternarCurtida(post) {
+    const jaCurtiu =
+      post.curtido === true ||
+      Boolean(post.usuariosQueCurtiram?.has(this.fachada.conta));
+    const sucesso = jaCurtiu
+      ? await this.fachada.DescurtirPost(post.id)
+      : await this.fachada.CurtirPost(post.id);
+
+    if (!sucesso) {
+      this.mostrarMensagem(this.fachada.erro, "erro");
+      return;
+    }
+
+    this.atualizarPosts();
+    this.exibirFeed();
+    this.mostrarMensagem(
+      jaCurtiu ? "Você descurtiu esta publicação." : "Você curtiu esta publicação!",
+      "sucesso"
+    );
+  }
+
+  async comentarPost(post, conteudo, comentarioPai = null) {
+    const comentario = await this.fachada.ComentarPost(
+      post.id,
+      conteudo,
+      comentarioPai
+    );
+    if (!comentario) {
+      this.mostrarMensagem(this.fachada.erro, "erro");
+      return;
+    }
+
+    this.atualizarPosts();
+    this.exibirFeed();
+    this.mostrarMensagem(
+      comentarioPai ? "Resposta publicada!" : "Comentário publicado!",
+      "sucesso"
+    );
+  }
+
+  async deletarComentario(post, comentario) {
+    if (!window.confirm("Deseja excluir seu comentário?")) return;
+
+    if (!(await this.fachada.DeletarComentario(comentario))) {
+      this.mostrarMensagem(this.fachada.erro, "erro");
+      return;
+    }
+
+    this.atualizarPosts();
+    this.exibirFeed();
+    this.mostrarMensagem("Comentário excluído.", "sucesso");
   }
 
   async assinarPlano(plano) {
@@ -237,23 +345,66 @@ class Interface {
 
     this.visaoPlanos.exibirPlanos("lista-assinaturas",
       this.fachada.conta.planosAssinados, 
-      "Você ainda não assinou nenhum plano.");
+      "Você ainda não assinou nenhum plano.",
+      { aoDesassinar: (plano) => this.desassinarPlano(plano) }
+    );
+  }
+
+  async desassinarPlano(plano) {
+    if (!window.confirm(`Deseja parar de assinar o plano "${plano.nome}"?`)) {
+      return;
+    }
+
+    if (!(await this.fachada.DesassinarPlano(plano.id))) {
+      this.mostrarMensagem(this.fachada.erro, "erro");
+      return;
+    }
+
+    this.atualizarAssinaturas();
+    this.pesquisarPlanos();
+    this.mostrarMensagem("Você parou de assinar o plano.", "sucesso");
   }
 
   async atualizarFeed() {
-  if (!this.fachada.conta) return;
+    if (!this.fachada.conta) return;
 
-  if (!(await this.fachada.RecarregarFeed())) {
-    this.mostrarMensagem(this.fachada.erro, "erro");
-    return;
+    if (!(await this.fachada.RecarregarFeed())) {
+      this.mostrarMensagem(this.fachada.erro, "erro");
+      return;
+    }
+
+    this.exibirFeed();
   }
 
-  this.VisaoPosts.exibirPosts(
-    "lista-feed",
-    this.fachada.conta.feed.posts,
-    "Nenhuma publicação disponível nos planos que você assinou."
-  );
-}
+  exibirFeed() {
+    if (!this.fachada.conta) return;
+
+    const ehAdministrador = Number(this.fachada.conta.tipo) === 2;
+    const opcoes = {
+      usuario: this.fachada.conta
+    };
+
+    if (ehAdministrador) {
+      opcoes.aoDeletar = post => this.deletarPost(post);
+    } else {
+      opcoes.aoAlternarCurtida = post => this.alternarCurtida(post);
+      opcoes.aoComentar = (post, conteudo) =>
+        this.comentarPost(post, conteudo);
+      opcoes.aoResponder = (post, comentario, conteudo) =>
+        this.comentarPost(post, conteudo, comentario);
+      opcoes.aoDeletarComentario = (post, comentario) =>
+        this.deletarComentario(post, comentario);
+    }
+
+    this.VisaoPosts.exibirPosts(
+      "lista-feed",
+      this.fachada.conta.feed.posts,
+      ehAdministrador
+        ? "Nenhuma publicação foi criada ainda."
+        : "Nenhuma publicação disponível nos planos que você assinou.",
+      opcoes
+    );
+  }
 
   async cadastrar() {
     const dados = new FormData(this.formCadastro);

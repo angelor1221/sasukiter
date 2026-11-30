@@ -56,6 +56,21 @@ class VisaoPlanos {
         cartao.append(botao);
       }
 
+      if (opcoes.aoDesassinar) {
+        const botaoDesassinar = document.createElement("button");
+        botaoDesassinar.type = "button";
+        botaoDesassinar.className = "button-secondary";
+        botaoDesassinar.textContent = "Parar de assinar";
+        botaoDesassinar.setAttribute(
+          "aria-label",
+          `Parar de assinar o plano ${plano.nome}`
+        );
+        botaoDesassinar.addEventListener("click", () => {
+          opcoes.aoDesassinar(plano);
+        });
+        cartao.append(botaoDesassinar);
+      }
+
       // 2. Se foi passada a opção de adicionar posts (usado na aba Meu Espaço)
       if (opcoes.aoAdicionarPost && opcoes.postsDisponiveis) {
         const containerPost = document.createElement("div");
@@ -102,6 +117,22 @@ class VisaoPlanos {
           plano.posts.forEach((p) => {
             const li = document.createElement("li");
             li.textContent = p.titulo;
+
+            if (opcoes.aoDesvincularPost) {
+              const botaoDesvincular = document.createElement("button");
+              botaoDesvincular.type = "button";
+              botaoDesvincular.className = "button-secondary";
+              botaoDesvincular.textContent = "Desvincular";
+              botaoDesvincular.setAttribute(
+                "aria-label",
+                `Desvincular ${p.titulo} do plano ${plano.nome}`
+              );
+              botaoDesvincular.addEventListener("click", () => {
+                opcoes.aoDesvincularPost(plano, p);
+              });
+              li.append(botaoDesvincular);
+            }
+
             ul.append(li);
           });
           cartao.append(ul);
@@ -109,6 +140,21 @@ class VisaoPlanos {
 
         containerPost.append(label, select, botaoAdicionar);
         cartao.append(containerPost);
+      }
+
+      if (opcoes.aoDeletarPlano) {
+        const botaoDeletar = document.createElement("button");
+        botaoDeletar.type = "button";
+        botaoDeletar.className = "button-danger";
+        botaoDeletar.textContent = "Excluir plano";
+        botaoDeletar.setAttribute(
+          "aria-label",
+          `Excluir plano ${plano.nome}`
+        );
+        botaoDeletar.addEventListener("click", () => {
+          opcoes.aoDeletarPlano(plano);
+        });
+        cartao.append(botaoDeletar);
       }
 
       lista.append(cartao);

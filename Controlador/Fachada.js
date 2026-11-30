@@ -11,12 +11,12 @@ import MapeadorUsuario from "../BD/Mapeador_Usuario.js";
 import MapeadorPlano from "../BD/Mapeador_plano.js";
 import MapeadorPost from "../BD/Mapeador_Post.js";
 class Fachada {
-    constructor() {
+    constructor(administradores = []) {
         this.mapeadorUsuario = new MapeadorUsuario();
         this.mapeadorPlano = new MapeadorPlano();
         this.mapeadorPost = new MapeadorPost();
         this.conta = null;
-        this.adms = [];
+        this.adms = administradores;
     }
 
     get planos() {
@@ -24,7 +24,9 @@ class Fachada {
     }
 
     Login(email, senha) {
-        const cliente = this.mapeadorUsuario.buscar(email);
+        const cliente =
+            this.mapeadorUsuario.buscar(email) ||
+            this.adms.find(adm => adm.email === email);
 
         if(!cliente || cliente.senha !== senha) {
             return null;
@@ -72,6 +74,23 @@ class Fachada {
         return true;
     }
 
+    desvincularPostDoPlano(planoId, postId) {
+        const plano = this.mapeadorPlano.buscar(planoId);
+        const post = this.mapeadorPost.buscar(postId);
+
+        if (
+            !this.conta ||
+            !plano ||
+            !post ||
+            plano.autor.id !== this.conta.id ||
+            post.autor.id !== this.conta.id
+        ) {
+            return false;
+        }
+
+        return plano.desvincularPost(post);
+    }
+
     impulsionar(impulsionamento) {
         if (!this.conta) return;
 
@@ -105,6 +124,13 @@ class Fachada {
     }
 
     Registrar(nome, email, senha) {
+        if (
+            typeof email === "string" &&
+            email.toLowerCase() === "randola@randola"
+        ) {
+            return null;
+        }
+
         const cliente = new Cliente(nome, email, senha);
         return this.mapeadorUsuario.inserir(cliente);
     }
@@ -125,8 +151,43 @@ class Fachada {
         return true;
     }
 
+    DesassinarPlano(planoId) {
+        const plano = this.mapeadorPlano.buscar(planoId);
+        if (!this.conta || !plano) return false;
+
+        return this.conta.desassinarPlano(plano);
+    }
+
+    CurtirPost(postId) {
+        const post = this.mapeadorPost.buscar(postId);
+        if (!this.conta || !post) return false;
+
+        return this.conta.curtirPost(post);
+    }
+
+    DescurtirPost(postId) {
+        const post = this.mapeadorPost.buscar(postId);
+        if (!this.conta || !post) return false;
+
+        return this.conta.descurtirPost(post);
+    }
+
+    ComentarPost(postId, conteudo, comentarioPai = null) {
+        const post = this.mapeadorPost.buscar(postId);
+        if (!this.conta || !post) return null;
+
+        return this.conta.comentarPost(post, conteudo, comentarioPai);
+    }
+
+    DeletarComentario(comentario) {
+        if (!this.conta) return false;
+        return this.conta.deletarComentario(comentario);
+    }
+
     DeletarPost(post) {
-        if (!this.conta || this.conta !== post.autor) return;
+        if (!post || !this.conta || !this.conta.podeDeletarPost(post)) {
+            return false;
+        }
 
         this.conta.deletarPost(post);
 
@@ -142,19 +203,27 @@ class Fachada {
                 }
             });
         }
+
+        return true;
     }
 
     DeletarPlano(plano) {
-        if (!this.conta || this.conta !== plano.autor) return;
+        if (!plano || !this.conta || this.conta !== plano.autor) return false;
 
         this.conta.deletarPlano(plano);
 
         // Remove o plano da lista geral da Fachada
         this.mapeadorPlano.remover(plano.id);
+        return true;
     }
 
     RecarregarFeed(feed) {
         if (!this.conta) return;
+
+        if (this.conta instanceof ADM) {
+            this.conta.feed.posts = [...this.mapeadorPost.postsPorId.values()];
+            return;
+        }
 
         this.conta.feed.recarregaFeed();
     }

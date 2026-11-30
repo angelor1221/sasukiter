@@ -24,6 +24,18 @@ class Plano {
             post.PlanosDisp.push(this);
         }
     }
+
+    desvincularPost(post) {
+        if (!post || !this.posts.includes(post)) {
+            return false;
+        }
+
+        this.posts = this.posts.filter(p => p !== post);
+        post.PlanosDisp = (post.PlanosDisp || []).filter(
+            plano => plano !== this
+        );
+        return true;
+    }
 }
 
 export default Plano;

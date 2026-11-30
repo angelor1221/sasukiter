@@ -179,6 +179,16 @@ button {
   color: var(--accent-dark);
 }
 
+.button-danger {
+  margin-top: 12px;
+  background: #fff1f2;
+  color: #9f1239;
+}
+
+.button-danger:hover:not(:disabled) {
+  background: #ffe4e6;
+}
+
 fieldset button {
   margin-top: 24px;
   width: 100%;

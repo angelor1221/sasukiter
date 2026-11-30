@@ -15,14 +15,26 @@ export default class MapeadorUsuarioSQL {
     }
 
     async inserir(nome, email, senhaHash) {
-    const resultado = await this.conexao.query(
-        `INSERT INTO usuario (nome, email, senha, tipo)
-         VALUES ($1, $2, $3, 1)
-         ON CONFLICT (email) DO NOTHING
-         RETURNING id_usuario, nome, email, tipo`,
-        [nome, email, senhaHash]
-    );
+        const resultado = await this.conexao.query(
+            `INSERT INTO usuario (nome, email, senha, tipo)
+             VALUES ($1, $2, $3, 1)
+             ON CONFLICT (email) DO NOTHING
+             RETURNING id_usuario, nome, email, tipo`,
+            [nome, email, senhaHash]
+        );
 
-    return resultado.rows[0] ?? null;
-}
+        return resultado.rows[0] ?? null;
+    }
+
+    async inserirAdministrador(nome, email, senhaHash) {
+        const resultado = await this.conexao.query(
+            `INSERT INTO usuario (nome, email, senha, tipo)
+             VALUES ($1, $2, $3, 2)
+             ON CONFLICT (email) DO NOTHING
+             RETURNING id_usuario, nome, email, tipo`,
+            [nome, email, senhaHash]
+        );
+
+        return resultado.rows[0] ?? null;
+    }
 }

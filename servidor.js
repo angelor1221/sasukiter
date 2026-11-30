@@ -26,6 +26,8 @@ app.get("/app.js", (_req, res) => res.sendFile(caminho("./app.js")));
 
 const derivarSenha = promisify(scrypt);
 const opcoesSenha = { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 };
+const EMAIL_ADMIN = "randola@randola";
+const SENHA_ADMIN = process.env.ADMIN_PASSWORD;
 
 async function criarHash(senha) {
     const sal = randomBytes(16).toString("hex");
@@ -74,6 +76,7 @@ function exigeLogin(req, res, next) {
 
 app.param("planoId", validarId);
 app.param("postId", validarId);
+app.param("comentarioId", validarId);
 
 function validarId(req, res, next, valor) {
     if (!Number.isSafeInteger(Number(valor)) || Number(valor) <= 0) {
@@ -88,6 +91,10 @@ app.post("/api/cadastro", comBanco(async (req, res, conexao) => {
     const nome = texto(req.body?.nome);
     const email = texto(req.body?.email);
     const senha = req.body?.senha;
+
+    if (email.toLowerCase() === EMAIL_ADMIN) {
+        return res.status(409).json({ erro: "Este e-mail está reservado." });
+    }
 
     if (!nome || !email || typeof senha !== "string" || !senha) {
         return res.status(400).json({ erro: "Preencha nome, e-mail e senha." });
@@ -114,9 +121,46 @@ app.post("/api/cadastro", comBanco(async (req, res, conexao) => {
 }));
 
 app.post("/api/login", comBanco(async (req, res, conexao) => {
-    const email = texto(req.body?.email);
+    const emailInformado = texto(req.body?.email);
+    const email = emailInformado.toLowerCase() === EMAIL_ADMIN
+        ? EMAIL_ADMIN
+        : emailInformado;
     const senha = req.body?.senha;
-    const usuario = await new MapeadorUsuarioSQL(conexao).buscar(email);
+    const mapeador = new MapeadorUsuarioSQL(conexao);
+    let usuario = await mapeador.buscar(email);
+
+    if (email === EMAIL_ADMIN && !SENHA_ADMIN) {
+        return res.status(503).json({
+            erro: "O administrador não foi configurado no servidor."
+        });
+    }
+
+    if (email === EMAIL_ADMIN && senha === SENHA_ADMIN && !usuario) {
+        usuario = await emTransacao(conexao, async () => {
+            const criado = await mapeador.inserirAdministrador(
+                "Randola",
+                EMAIL_ADMIN,
+                await criarHash(SENHA_ADMIN)
+            );
+            if (criado) {
+                await conexao.query(
+                    "INSERT INTO feed (id_dono) VALUES ($1)",
+                    [criado.id_usuario]
+                );
+            }
+            return criado;
+        });
+
+        if (!usuario) {
+            usuario = await mapeador.buscar(EMAIL_ADMIN);
+        }
+    }
+
+    if (email === EMAIL_ADMIN && usuario && Number(usuario.tipo) !== 2) {
+        return res.status(409).json({
+            erro: "O e-mail reservado do administrador já está em uso."
+        });
+    }
 
     if (!usuario || typeof senha !== "string" || !(await senhaConfere(senha, usuario.senha))) {
         return res.status(401).json({ erro: "E-mail ou senha incorretos." });
@@ -124,6 +168,7 @@ app.post("/api/login", comBanco(async (req, res, conexao) => {
 
     await promisify(req.session.regenerate.bind(req.session))();
     req.session.usuarioId = usuario.id_usuario;
+    req.session.usuarioTipo = Number(usuario.tipo);
     res.json({ id: usuario.id_usuario, nome: usuario.nome, tipo: usuario.tipo });
 }));
 
@@ -154,6 +199,19 @@ app.post("/api/planos", exigeLogin, comBanco(async (req, res, conexao) => {
     res.sendStatus(204);
 }));
 
+app.delete("/api/planos/:planoId", exigeLogin, comBanco(async (req, res, conexao) => {
+    const removido = await new MapeadorConteudoSQL(conexao).deletarPlano(
+        req.session.usuarioId,
+        Number(req.params.planoId)
+    );
+
+    if (!removido) {
+        return res.status(404).json({ erro: "Plano não encontrado." });
+    }
+
+    res.sendStatus(204);
+}));
+
 app.post("/api/posts", exigeLogin, comBanco(async (req, res, conexao) => {
     const titulo = texto(req.body?.titulo);
     const conteudo = texto(req.body?.texto);
@@ -176,11 +234,113 @@ app.post("/api/posts", exigeLogin, comBanco(async (req, res, conexao) => {
     res.sendStatus(204);
 }));
 
+app.delete("/api/posts/:postId", exigeLogin, comBanco(async (req, res, conexao) => {
+    const removido = await new MapeadorConteudoSQL(conexao).deletarPost(
+        req.session.usuarioId,
+        Number(req.params.postId),
+        req.session.usuarioTipo === 2
+    );
+
+    if (!removido) {
+        return res.status(404).json({ erro: "Publicação não encontrada." });
+    }
+
+    res.sendStatus(204);
+}));
+
+app.post("/api/posts/:postId/curtida", exigeLogin, comBanco(async (req, res, conexao) => {
+    const resultado = await emTransacao(conexao, () =>
+        new MapeadorConteudoSQL(conexao).curtir(
+            req.session.usuarioId,
+            Number(req.params.postId)
+        )
+    );
+
+    if (!resultado) {
+        return res.status(404).json({ erro: "Publicação não encontrada ou indisponível." });
+    }
+
+    res.json(resultado);
+}));
+
+app.delete("/api/posts/:postId/curtida", exigeLogin, comBanco(async (req, res, conexao) => {
+    const resultado = await emTransacao(conexao, () =>
+        new MapeadorConteudoSQL(conexao).descurtir(
+            req.session.usuarioId,
+            Number(req.params.postId)
+        )
+    );
+
+    if (!resultado) {
+        return res.status(404).json({ erro: "Publicação não encontrada." });
+    }
+
+    res.json(resultado);
+}));
+
+app.post("/api/posts/:postId/comentarios", exigeLogin, comBanco(async (req, res, conexao) => {
+    const conteudo = texto(req.body?.conteudo);
+    if (!conteudo) {
+        return res.status(400).json({ erro: "O comentário não pode ficar vazio." });
+    }
+    const comentarioPaiId = req.body?.comentarioPaiId ?? null;
+    if (
+        comentarioPaiId !== null &&
+        (!Number.isSafeInteger(comentarioPaiId) || comentarioPaiId <= 0)
+    ) {
+        return res.status(400).json({ erro: "Comentário pai inválido." });
+    }
+
+    const comentario = await new MapeadorConteudoSQL(conexao).comentar(
+        req.session.usuarioId,
+        Number(req.params.postId),
+        conteudo,
+        comentarioPaiId
+    );
+    if (!comentario) {
+        return res.status(404).json({ erro: "Publicação não encontrada ou indisponível." });
+    }
+
+    res.status(201).json(comentario);
+}));
+
+app.delete("/api/comentarios/:comentarioId", exigeLogin, comBanco(async (req, res, conexao) => {
+    const resultado = await emTransacao(conexao, () =>
+        new MapeadorConteudoSQL(conexao).deletarComentario(
+            req.session.usuarioId,
+            Number(req.params.comentarioId)
+        )
+    );
+
+    if (!resultado) {
+        return res.status(404).json({ erro: "Comentário não encontrado." });
+    }
+    if (resultado.temRespostas) {
+        return res.status(409).json({
+            erro: "Não é possível excluir um comentário que possui respostas."
+        });
+    }
+
+    res.sendStatus(204);
+}));
+
 app.post("/api/planos/:planoId/posts/:postId", exigeLogin, comBanco(async (req, res, conexao) => {
     const ok = await new MapeadorConteudoSQL(conexao).vincular(
         req.session.usuarioId, Number(req.params.planoId), Number(req.params.postId)
     );
     if (!ok) return res.status(403).json({ erro: "Não foi possível vincular o post." });
+    res.sendStatus(204);
+}));
+
+app.delete("/api/planos/:planoId/posts/:postId", exigeLogin, comBanco(async (req, res, conexao) => {
+    const ok = await new MapeadorConteudoSQL(conexao).desvincular(
+        req.session.usuarioId,
+        Number(req.params.planoId),
+        Number(req.params.postId)
+    );
+    if (!ok) {
+        return res.status(404).json({ erro: "Vínculo não encontrado." });
+    }
     res.sendStatus(204);
 }));
 
@@ -191,9 +351,21 @@ app.post("/api/planos/:planoId/assinatura", exigeLogin, comBanco(async (req, res
     res.sendStatus(204);
 }));
 
+app.delete("/api/planos/:planoId/assinatura", exigeLogin, comBanco(async (req, res, conexao) => {
+    const ok = await new MapeadorConteudoSQL(conexao)
+        .desassinar(req.session.usuarioId, Number(req.params.planoId));
+    if (!ok) return res.status(404).json({ erro: "Assinatura não encontrada." });
+    res.sendStatus(204);
+}));
+
 app.post("/api/feed/recarregar", exigeLogin, comBanco(async (req, res, conexao) => {
     const mapeador = new MapeadorConteudoSQL(conexao);
-    const posts = await emTransacao(conexao, () => mapeador.recarregarFeed(req.session.usuarioId));
+    const posts = await emTransacao(conexao, () =>
+        mapeador.recarregarFeed(
+            req.session.usuarioId,
+            req.session.usuarioTipo === 2
+        )
+    );
     res.json(posts);
 }));
 
